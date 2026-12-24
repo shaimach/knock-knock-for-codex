@@ -35,3 +35,7 @@ For a live inspection, run the following in Windows PowerShell while the helper 
 ```
 
 To repeat the acceptance check, keep typing in another app as two chats request permission. Dismiss one Windows banner, answer the other request, then cancel the remaining turn. The count should stay at two after dismissal, fall to one after the answer, and disappear after cancellation. Repeat with Codex focused and minimized, and exercise a file grant and a network grant separately.
+
+## License
+
+The project source code is licensed under the [Apache License 2.0](LICENSE). OpenAI’s names and logos are trademarks of their respective owner.
