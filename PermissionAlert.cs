@@ -65,9 +65,10 @@ namespace KnockKnockForCodex
         public const string Heading = "Codex needs your permission";
         private readonly Timer pulse = new Timer { Interval = 50 };
         private readonly Stopwatch phase = new Stopwatch();
-        private readonly Font title = new Font("Segoe UI", 11, FontStyle.Bold);
-        private readonly Font detail = new Font("Segoe UI", 9);
+        private readonly Font title = new Font("Segoe UI", 22, FontStyle.Bold);
+        private readonly Font detail = new Font("Segoe UI", 18);
         private int pending;
+        private readonly int padding;
         public event EventHandler OpenRequested;
 
         public Indicator()
@@ -76,6 +77,16 @@ namespace KnockKnockForCodex
             AccessibleName = Heading;
             AccessibleRole = AccessibleRole.PushButton;
             FormBorderStyle = FormBorderStyle.None;
+            // Measure the original layout at the current DPI before doubling its geometry.
+            using (var baseTitle = new Font(title.FontFamily, title.Size / 2, title.Style))
+            using (var baseDetail = new Font(detail.FontFamily, detail.Size / 2, detail.Style))
+            {
+                Size heading = TextRenderer.MeasureText(Heading, baseTitle);
+                int inset = Math.Max(12, heading.Height * 2 / 3);
+                padding = 2 * inset;
+                ClientSize = new Size(2 * (heading.Width + 2 * inset),
+                    2 * (heading.Height + TextRenderer.MeasureText(Subtitle, baseDetail).Height + 2 * inset + 3));
+            }
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
@@ -110,12 +121,8 @@ namespace KnockKnockForCodex
             AccessibleDescription = Subtitle;
             if (!Visible)
             {
-                Size text = TextRenderer.MeasureText(Heading, title);
-                int pad = Math.Max(12, text.Height * 2 / 3);
-                ClientSize = new Size(text.Width + 2 * pad, text.Height +
-                    TextRenderer.MeasureText(Subtitle, detail).Height + 2 * pad + 3);
                 Rectangle work = Screen.FromPoint(Cursor.Position).WorkingArea;
-                Location = new Point(work.Right - Width - pad, work.Top + pad);
+                Location = new Point(work.Right - Width - padding / 2, work.Top + padding / 2);
                 Show();
                 phase.Restart();
                 pulse.Start();
@@ -134,14 +141,13 @@ namespace KnockKnockForCodex
             double wave = (1 - Math.Cos(phase.Elapsed.TotalSeconds * 2 * Math.PI / 3)) / 2;
             e.Graphics.Clear(BackgroundAt(wave));
             Color ink = Color.FromArgb(26, 23, 18);
-            int border = Math.Max(3, Height / 20);
+            int border = 2 * Math.Max(3, Height / 40);
             ControlPaint.DrawBorder(e.Graphics, ClientRectangle,
                 ink, border, ButtonBorderStyle.Solid, ink, border, ButtonBorderStyle.Solid,
                 ink, border, ButtonBorderStyle.Solid, ink, border, ButtonBorderStyle.Solid);
             int h = TextRenderer.MeasureText(Heading, title).Height;
-            int pad = Math.Max(12, h * 2 / 3);
-            TextRenderer.DrawText(e.Graphics, Heading, title, new Point(pad, pad), ink);
-            TextRenderer.DrawText(e.Graphics, Subtitle, detail, new Point(pad, pad + h + 3), ink);
+            TextRenderer.DrawText(e.Graphics, Heading, title, new Point(padding, padding), ink);
+            TextRenderer.DrawText(e.Graphics, Subtitle, detail, new Point(padding, padding + h + 6), ink);
         }
 
         internal static Color BackgroundAt(double wave)

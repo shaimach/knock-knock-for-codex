@@ -149,6 +149,16 @@ namespace KnockKnockForCodex
                 IntPtr before = GetForegroundWindow();
                 indicator.SetPending(2);
                 Application.DoEvents();
+                using (var originalTitle = new Font("Segoe UI", 11, FontStyle.Bold))
+                using (var originalDetail = new Font("Segoe UI", 9))
+                {
+                    Size original = TextRenderer.MeasureText(Indicator.Heading, originalTitle);
+                    int pad = Math.Max(12, original.Height * 2 / 3);
+                    int subtitle = TextRenderer.MeasureText("2 approvals pending  ·  Open Codex", originalDetail).Height;
+                    Check(indicator.ClientSize == new Size(2 * (original.Width + 2 * pad),
+                        2 * (original.Height + subtitle + 2 * pad + 3)), "Alert dimensions must double at the current DPI");
+                    Console.WriteLine("Alert client size: " + indicator.ClientSize);
+                }
                 int flags = GetWindowLong(indicator.Handle, -20);
                 Check(indicator.Visible && (flags & 8) != 0 && (flags & 0x08000000) != 0,
                     "Window must be visible, topmost and nonactivating");
