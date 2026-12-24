@@ -10,7 +10,7 @@ namespace CodexPermissionAlert
 {
     internal sealed class ApprovalHistory
     {
-        private enum Action { Open, Answer, Interrupt, InterruptResult }
+        private enum Action { TurnStart, Open, Answer, Interrupt, InterruptResult, TurnEnd }
         private sealed class Entry
         {
             public DateTimeOffset Time;
@@ -20,6 +20,20 @@ namespace CodexPermissionAlert
         }
 
         private readonly List<Entry> entries = new List<Entry>();
+        // Read only the leading lifecycle fields, never text from a message or tool output.
+        private static readonly Regex Lifecycle = new Regex(
+            "^\\{\"timestamp\":\"([^\"]+)\",(?:\"ordinal\":[0-9]+,)?\"type\":\"event_msg\",\"payload\":\\{\"type\":\"(task_started|task_complete|turn_aborted)\",(?:\"root_turn_id\":(?:null|\"[^\"\\\\]+\"),)?(?:\"turn_attribution\":\\{)?\"turn_id\":\"([^\"\\\\]+)\"",
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        public void ObserveLifecycle(string conversation, string line)
+        {
+            Match m = Lifecycle.Match(line);
+            DateTimeOffset time;
+            if (!m.Success || !DateTimeOffset.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out time)) return;
+            entries.Add(new Entry { Time = time, Conversation = conversation, Turn = m.Groups[3].Value,
+                Action = m.Groups[2].Value == "task_started" ? Action.TurnStart : Action.TurnEnd });
+            dirty = true;
+        }
         private static readonly Regex Header = new Regex(
             @"^(\S+) info (?:\[electron-message-handler\] )?(\[desktop-notifications\] received approval|\[host-app-server-manager\] Sending server response|\[host-app-server-manager\] Sending turn interrupt|\[AppServerConnection\] response_routed) ",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -92,6 +106,7 @@ namespace CodexPermissionAlert
 
         private bool dirty;
         private int count;
+        public string[] PendingConversations { get; private set; }
         public int Pending
         {
             get
@@ -99,13 +114,29 @@ namespace CodexPermissionAlert
                 if (!dirty) return count;
                 var requests = new Dictionary<string, Entry>();
                 var interrupts = new Dictionary<string, Entry>();
+                var turns = new Dictionary<string, HashSet<string>>();
+                var requestTurns = new Dictionary<string, string>();
                 // Separate writers can flush in either order, even across polling cycles.
                 foreach (Entry e in entries.OrderBy(x => x.Time).ThenBy(x => x.Action))
                 {
                     string key = e.Method + "/" + e.Id;
                     switch (e.Action)
                     {
-                        case Action.Open: requests[key] = e; break;
+                        case Action.TurnStart:
+                            if (!turns.ContainsKey(e.Conversation)) turns[e.Conversation] = new HashSet<string>();
+                            turns[e.Conversation].Add(e.Turn);
+                            break;
+                        case Action.Open:
+                            requests[key] = e;
+                            HashSet<string> active;
+                            requestTurns[key] = e.Turn ?? (turns.TryGetValue(e.Conversation, out active) &&
+                                active.Count == 1 ? active.First() : null);
+                            break;
+                        case Action.TurnEnd:
+                            if (turns.ContainsKey(e.Conversation)) turns[e.Conversation].Remove(e.Turn);
+                            foreach (string id in requests.Where(r => r.Value.Conversation == e.Conversation &&
+                                requestTurns[r.Key] == e.Turn).Select(r => r.Key).ToArray()) requests.Remove(id);
+                            break;
                         case Action.Answer: requests.Remove(key); break;
                         case Action.Interrupt: interrupts[e.Conversation] = e; break;
                         case Action.InterruptResult:
@@ -120,6 +151,7 @@ namespace CodexPermissionAlert
                     }
                 }
                 count = requests.Count;
+                PendingConversations = requests.Values.Select(e => e.Conversation).Distinct().ToArray();
                 dirty = false;
                 return count;
             }
@@ -133,7 +165,7 @@ namespace CodexPermissionAlert
         private readonly MemoryStream prefix = new MemoryStream();
         private const int MaxPrefix = 16 * 1024;
 
-        public void Read(string path, ApprovalHistory history, byte[] buffer)
+        public void Read(string path, Action<string> observe, byte[] buffer)
         {
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete))
@@ -154,7 +186,7 @@ namespace CodexPermissionAlert
                         prefix.Write(buffer, start, keep);
                         if (newline >= 0)
                         {
-                            history.Observe(Encoding.UTF8.GetString(prefix.GetBuffer(), 0, (int)prefix.Length)
+                            observe(Encoding.UTF8.GetString(prefix.GetBuffer(), 0, (int)prefix.Length)
                                 .TrimEnd('\r').TrimStart('\uFEFF'));
                             prefix.SetLength(0);
                         }
@@ -174,6 +206,8 @@ namespace CodexPermissionAlert
         {
             public readonly ApprovalHistory History = new ApprovalHistory();
             public readonly Dictionary<string, LogTail> Files = new Dictionary<string, LogTail>(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<string, string> Rollouts = new Dictionary<string, string>();
+            public readonly Dictionary<string, DateTime> NextLookup = new Dictionary<string, DateTime>();
         }
         private readonly string root;
         private readonly Dictionary<string, Session> sessions = new Dictionary<string, Session>();
@@ -181,7 +215,37 @@ namespace CodexPermissionAlert
         private HashSet<int> previousPids = new HashSet<int>();
         private bool retryDiscovery;
 
-        public DesktopLogs(string root) { this.root = root; }
+        private readonly string rolloutRoot;
+        public DesktopLogs(string root, string rolloutRoot = null) { this.root = root; this.rolloutRoot = rolloutRoot; }
+
+        private void ReadPendingTurns(Session session)
+        {
+            if (rolloutRoot == null || session.History.Pending == 0) return;
+            foreach (string chat in session.History.PendingConversations)
+            {
+                Guid id;
+                if (!Guid.TryParseExact(chat, "D", out id)) continue;
+                try
+                {
+                    string path;
+                    if (!session.Rollouts.TryGetValue(chat, out path))
+                    {
+                        DateTime next;
+                        if (session.NextLookup.TryGetValue(chat, out next) && next > DateTime.UtcNow) continue;
+                        session.NextLookup[chat] = DateTime.UtcNow.AddSeconds(30);
+                        path = Directory.EnumerateFiles(rolloutRoot, "rollout-*-" + chat + ".jsonl",
+                            SearchOption.AllDirectories).FirstOrDefault();
+                        if (path == null) continue;
+                        session.Rollouts[chat] = path;
+                        session.Files[path] = new LogTail();
+                    }
+                    session.Files[path].Read(path, line => session.History.ObserveLifecycle(chat, line), buffer);
+                }
+                catch (FileNotFoundException) { session.Rollouts.Remove(chat); }
+                catch (IOException) { } // Rollout history is optional; desktop responses still apply.
+                catch (UnauthorizedAccessException) { }
+            }
+        }
 
         public int Poll(Dictionary<int, DateTime> processes)
         {
@@ -238,7 +302,7 @@ namespace CodexPermissionAlert
                 if (!m.Success || !sessions.TryGetValue(m.Groups["session"].Value, out session)) continue;
                 LogTail tail;
                 if (!session.Files.TryGetValue(path, out tail)) session.Files[path] = tail = new LogTail();
-                try { tail.Read(path, session.History, buffer); }
+                try { tail.Read(path, session.History.Observe, buffer); }
                 catch (FileNotFoundException) { } // Rotated between enumeration and open.
                 catch (DirectoryNotFoundException) { }
                 catch (IOException) { unreadable = true; }
@@ -249,6 +313,7 @@ namespace CodexPermissionAlert
                 retryDiscovery = true;
                 throw new IOException("Some Codex log files are temporarily unreadable.");
             }
+            foreach (Session session in sessions.Values) ReadPendingTurns(session);
             return sessions.Values.Sum(s => s.History.Pending);
         }
     }

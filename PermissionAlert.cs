@@ -174,12 +174,16 @@ namespace CodexPermissionAlert
 
         public AlertContext()
         {
+            string codexHome = Environment.GetEnvironmentVariable("CODEX_HOME");
+            if (String.IsNullOrEmpty(codexHome))
+                codexHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
             logs = new DesktopLogs(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Packages", CodexDesktop.Family, @"LocalCache\Local\Codex\Logs"));
+                "Packages", CodexDesktop.Family, @"LocalCache\Local\Codex\Logs"), Path.Combine(codexHome, "sessions"));
             indicator.OpenRequested += delegate { OpenCodex(); };
             menu.Items.Add("Open Codex", null, delegate { OpenCodex(); });
             menu.Items.Add("Exit permission alert", null, delegate { ExitThread(); });
-            tray = new NotifyIcon { Icon = SystemIcons.Information, ContextMenuStrip = menu,
+            indicator.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            tray = new NotifyIcon { Icon = indicator.Icon, ContextMenuStrip = menu,
                 Text = "Codex permission alert", Visible = true };
             poll.Tick += Poll;
             poll.Start();

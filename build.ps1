@@ -4,6 +4,7 @@ $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $out = Join-Path $PSScriptRoot 'CodexPermissionAlert.exe'
 $sources = @('ApprovalLog.cs', 'PermissionAlert.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $options = @('/nologo', '/optimize+', '/warnaserror+', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll')
+$options += '/win32icon:' + (Join-Path $PSScriptRoot 'CodexKnockKnock.ico')
 if (!$Test -and !$WindowTest) {
     & $csc @options /target:winexe "/out:$out" @sources
     if ($LASTEXITCODE) { throw 'Could not compile the alert.' }

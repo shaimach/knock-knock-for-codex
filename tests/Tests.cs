@@ -112,6 +112,34 @@ namespace CodexPermissionAlert
             }
             finally { Directory.Delete(root, true); }
         }
+        private static void PhoneApproval()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            string day = Path.Combine(root, DateTime.UtcNow.ToString("yyyy/MM/dd"));
+            Directory.CreateDirectory(day);
+            try
+            {
+                string chat = Guid.NewGuid().ToString();
+                string rollout = Path.Combine(root, "rollout-test-" + chat + ".jsonl");
+                string desktop = Path.Combine(day, "codex-desktop-" + Guid.NewGuid() + "-123-test.log");
+                File.WriteAllText(desktop, Open(1, chat, 89, "commandExecution") + "\n" +
+                    Open(2, "another-chat", 90, "commandExecution") + "\n");
+                string record = "{\"timestamp\":\"2026-12-23T12:00:";
+                string payload = ".000Z\",\"ordinal\":1,\"type\":\"event_msg\",\"payload\":{\"type\":\"";
+                File.WriteAllText(rollout, record + "00" + payload +
+                    "task_started\",\"turn_attribution\":{\"turn_id\":\"t\"},\"turn_id\":\"t\"}}\n");
+                var logs = new DesktopLogs(root, root);
+                var processes = new Dictionary<int, DateTime> { { 123, DateTime.UtcNow.AddMinutes(-1) } };
+                Check(logs.Poll(processes) == 2, "A genuinely pending phone approval was hidden");
+                File.AppendAllText(rollout, record + "03" + payload + "task_complete\",\"turn_id\":\"old\"}}\n");
+                Check(logs.Poll(processes) == 2, "An unrelated turn cleared a pending request");
+                File.AppendAllText(rollout, record + "04" + payload +
+                    "task_complete\",\"root_turn_id\":\"t\",\"turn_id\":\"t\"}}\n");
+                Check(logs.Poll(processes) == 1, "Missing desktop answer left the mobile approval on screen");
+                Check(new DesktopLogs(root, root).Poll(processes) == 1, "Restart resurrected a finished turn");
+            }
+            finally { Directory.Delete(root, true); }
+        }
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
         private static void Window()
@@ -150,6 +178,7 @@ namespace CodexPermissionAlert
             Decisions();
             Cancellation();
             Rotation();
+            PhoneApproval();
             if (Array.IndexOf(args, "--window") >= 0) Window();
             Console.WriteLine("Passed " + checks + " checks.");
         }

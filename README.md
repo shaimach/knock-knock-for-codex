@@ -1,4 +1,4 @@
-# Codex Permission Alert
+# Codex Knock Knock
 
 Double-click **CodexPermissionAlert.exe** to start the Windows tray utility. When Codex requests approval, a small topmost window appears on the monitor containing the pointer. Its background cycles from orange to yellow and back every three seconds. Click it to bring Codex forward. Make the decision in Codex or its Windows banner. Right-click the tray icon and choose **Exit permission alert** to quit.
 
@@ -7,6 +7,8 @@ Double-click **CodexPermissionAlert.exe** to start the Windows tray utility. Whe
 The helper reads desktop diagnostics for the running `OpenAI.Codex_2p2nqsd0c76g0` package. At startup it replays the current launch's records, then checks for additions roughly every 750 ms. It groups files by desktop launch UUID and correlates requests by method and request ID across rotations and conversations. An answer removes one request. A successful turn interruption clears requests belonging to that conversation that preceded the interruption. Dismissing or clicking a notification does not itself resolve a request.
 
 These diagnostics depend on the Codex desktop version. On version `26.1215.5372.0`, the December 23 sample had openings for 15 of 23 command responses. An approval can go undetected when Codex omits the opening record, and a missing resolution can leave the indicator visible. The helper recognizes command, file-change and permission-grant requests. Filesystem and network grants share the permission-grant event type. Live coverage for those grants and cancellation is unverified.
+
+When a phone answers a request, the desktop response record can be missing. For chats with outstanding requests the helper also reads turn lifecycle records in the local Codex sessions folder. It clears the request when its own turn finishes or aborts. If the turn cannot be identified, the helper continues waiting for a desktop resolution.
 
 ## Build and test
 
