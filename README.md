@@ -1,6 +1,12 @@
-# Codex Knock Knock
+# Knock Knock for Codex
 
-Double-click **CodexPermissionAlert.exe** to start the Windows tray utility. When Codex requests approval, a small topmost window appears on the monitor containing the pointer. Its background cycles from orange to yellow and back every three seconds. Click it to bring Codex forward. Make the decision in Codex or its Windows banner. Right-click the tray icon and choose **Exit permission alert** to quit.
+Double-click **KnockKnockForCodex.exe** to start the Windows tray utility. When Codex requests approval, a small topmost window appears on the monitor containing the pointer. Its background cycles from orange to yellow and back every three seconds. Click it to bring Codex forward. Make the decision in Codex or its Windows banner. Right-click the tray icon and choose **Exit Knock Knock for Codex** to quit.
+
+## Start automatically on Windows
+
+Copy `KnockKnockForCodex.exe` into `%LOCALAPPDATA%\Programs\Knock Knock for Codex`. Press **Win + R**, enter `shell:startup`, and create a shortcut there named **Knock Knock for Codex** pointing to the installed executable. Double-click the shortcut to start it now. The orange question-mark icon beside the clock shows that the helper is running. Windows starts it again each time you sign in, and it watches for approvals whenever the Codex desktop app opens.
+
+To update, exit the helper from its tray menu, replace the installed executable, and launch the shortcut. To turn off automatic startup, remove the shortcut from `shell:startup`.
 
 ## How the detector works
 

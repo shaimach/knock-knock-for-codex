@@ -1,6 +1,6 @@
-# Codex permission alert for Windows
+# Knock Knock for Codex for Windows
 
-Build a small utility that makes a pending Codex approval hard to miss while the user works in another app. Keep the existing approval buttons in charge of the decision. Show a small, always-on-top **“Codex needs your permission”** indicator with a slowly pulsing, high-contrast border. Preserve keyboard focus when it appears. Keep it visible until all outstanding approvals are answered or cancelled.
+Build a small utility that makes a pending Codex approval hard to miss while the user works in another app. Keep the existing approval buttons in charge of the decision. Show a small, always-on-top **“Codex needs your permission”** indicator with a slowly pulsing orange-to-yellow background and a steady dark border. Preserve keyboard focus when it appears. Keep it visible until all outstanding approvals are answered or cancelled.
 
 ## What was verified on this laptop
 

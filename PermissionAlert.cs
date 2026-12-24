@@ -9,7 +9,10 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace CodexPermissionAlert
+[assembly: System.Reflection.AssemblyTitle("Knock Knock for Codex")]
+[assembly: System.Reflection.AssemblyProduct("Knock Knock for Codex")]
+
+namespace KnockKnockForCodex
 {
     internal static class CodexDesktop
     {
@@ -181,17 +184,17 @@ namespace CodexPermissionAlert
                 "Packages", CodexDesktop.Family, @"LocalCache\Local\Codex\Logs"), Path.Combine(codexHome, "sessions"));
             indicator.OpenRequested += delegate { OpenCodex(); };
             menu.Items.Add("Open Codex", null, delegate { OpenCodex(); });
-            menu.Items.Add("Exit permission alert", null, delegate { ExitThread(); });
+            menu.Items.Add("Exit Knock Knock for Codex", null, delegate { ExitThread(); });
             indicator.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             tray = new NotifyIcon { Icon = indicator.Icon, ContextMenuStrip = menu,
-                Text = "Codex permission alert", Visible = true };
+                Text = "Knock Knock for Codex", Visible = true };
             poll.Tick += Poll;
             poll.Start();
         }
         private void OpenCodex()
         {
             try { CodexDesktop.Open(); }
-            catch (Win32Exception) { tray.Text = "Codex permission alert: could not open Codex"; }
+            catch (Win32Exception) { tray.Text = "Knock Knock for Codex: could not open Codex"; }
         }
 
         private async void Poll(object sender, EventArgs args)
@@ -206,11 +209,11 @@ namespace CodexPermissionAlert
                 });
                 if (exiting) return;
                 indicator.SetPending(count);
-                tray.Text = count == 0 ? "Codex permission alert: watching" :
-                    String.Format("Codex permission alert: {0} pending", count);
+                tray.Text = count == 0 ? "Knock Knock for Codex: watching" :
+                    String.Format("Knock Knock for Codex: {0} pending", count);
             }
-            catch (IOException) { if (!exiting) tray.Text = "Codex permission alert: waiting for readable logs"; }
-            catch (UnauthorizedAccessException) { if (!exiting) tray.Text = "Codex permission alert: cannot read logs"; }
+            catch (IOException) { if (!exiting) tray.Text = "Knock Knock for Codex: waiting for readable logs"; }
+            catch (UnauthorizedAccessException) { if (!exiting) tray.Text = "Knock Knock for Codex: cannot read logs"; }
             finally { if (!exiting) poll.Start(); }
         }
         protected override void Dispose(bool disposing)
@@ -234,7 +237,7 @@ namespace CodexPermissionAlert
         private static void Main()
         {
             bool first;
-            using (var instance = new System.Threading.Mutex(true, @"Local\CodexPermissionAlert", out first))
+            using (var instance = new System.Threading.Mutex(true, @"Local\KnockKnockForCodex", out first))
             {
                 if (!first) return;
                 SetProcessDPIAware();
