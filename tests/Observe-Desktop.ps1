@@ -5,9 +5,6 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class AlertWindowProbe {
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-    public static extern IntPtr FindWindow(string className, string title);
-    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 }
 '@
@@ -27,9 +24,11 @@ $end = [DateTime]::UtcNow.AddSeconds($Seconds)
 $previous = $null
 while ([DateTime]::UtcNow -lt $end) {
     $windows = $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+    $titles = @()
     $owners = foreach ($w in $windows) {
         try {
             $process = Get-Process -Id $w.Current.ProcessId -ErrorAction Stop
+            if ($process.Name -eq 'KnockKnock') { $titles += $w.Current.Name; continue }
             if ($process.Name -notin 'ChatGPT','Codex','ShellHost','ShellExperienceHost','explorer') { continue }
             $class = $w.Current.ClassName
             if ($process.Name -eq 'explorer' -and $class -notmatch 'Toast|Notification') { continue }
@@ -47,9 +46,7 @@ while ([DateTime]::UtcNow -lt $end) {
         } catch [Windows.Automation.ElementNotAvailableException] { }
           catch [Microsoft.PowerShell.Commands.ProcessCommandException] { }
     }
-    $hwnd = [AlertWindowProbe]::FindWindow($null, 'Codex needs your permission')
-    $visible = [AlertWindowProbe]::IsWindowVisible($hwnd)
-    $state = "indicator=$visible foreground=$([AlertWindowProbe]::GetForegroundWindow()) windows=$($owners -join ' | ')"
+    $state = "Knock Knock=[$($titles -join ' | ')] foreground=$([AlertWindowProbe]::GetForegroundWindow()) windows=$($owners -join ' | ')"
     if ($state -ne $previous) { Write-Output "$([DateTime]::UtcNow.ToString('HH:mm:ss.fff')) $state"; $previous = $state }
     Start-Sleep -Milliseconds 300
 }

@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Windows.Forms;
+using System.Web.Script.Serialization;
 
 namespace KnockKnockForCodex
 {
@@ -77,13 +78,13 @@ namespace KnockKnockForCodex
             Check(state.Pending == 2, "Cancellation affected a different conversation or a later request");
             state.Observe(Answer(7, 2, "commandExecution", "{}"));
             state.Observe(Line(8, interrupt));
-            state.Observe(Line(9, ack + "null"));
+            state.Observe(Line(9, "[AppServerConnection] response_routed conversationId=a hadPending=true errorCode=null method=turn/interrupt"));
             Check(state.Pending == 0, "Last cancellation did not clear");
         }
         private static void Rotation()
         {
             string root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-            string dir = Path.Combine(root, DateTime.UtcNow.ToString("yyyy/MM/dd"));
+            string dir = Path.Combine(root, DateTime.UtcNow.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture));
             Directory.CreateDirectory(dir);
             try
             {
@@ -115,7 +116,7 @@ namespace KnockKnockForCodex
         private static void PhoneApproval()
         {
             string root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-            string day = Path.Combine(root, DateTime.UtcNow.ToString("yyyy/MM/dd"));
+            string day = Path.Combine(root, DateTime.UtcNow.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture));
             Directory.CreateDirectory(day);
             try
             {
@@ -140,56 +141,110 @@ namespace KnockKnockForCodex
             }
             finally { Directory.Delete(root, true); }
         }
-        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
-        private static void Window()
+        private static Dictionary<string, object> ReadAlert(string path)
         {
-            using (var indicator = new Indicator())
+            return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(path));
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FileIdInfo { public ulong Volume; public Guid Id; }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle file,
+            int informationClass, out FileIdInfo info, int size);
+
+        private static Guid FileId(string path)
+        {
+            using (var file = File.OpenRead(path))
             {
-                IntPtr before = GetForegroundWindow();
-                indicator.SetPending(2);
-                Application.DoEvents();
-                using (var originalTitle = new Font("Segoe UI", 11, FontStyle.Bold))
-                using (var originalDetail = new Font("Segoe UI", 9))
+                FileIdInfo info;
+                if (!GetFileInformationByHandleEx(file.SafeFileHandle, 18 /* FileIdInfo */, out info, Marshal.SizeOf(typeof(FileIdInfo))))
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                return info.Id;
+            }
+        }
+
+        private static void PublishApprovals()
+        {
+            const string variable = "KNOCK_KNOCK_ALERTS_DIR";
+            string previous = Environment.GetEnvironmentVariable(variable);
+            string dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            string path = Path.Combine(dir, "codex.json");
+            Environment.SetEnvironmentVariable(variable, dir);
+            try
+            {
+                using (var client = new KnockKnockClient())
                 {
-                    Size original = TextRenderer.MeasureText(Indicator.Heading, originalTitle);
-                    int pad = Math.Max(12, original.Height * 2 / 3);
-                    int subtitle = TextRenderer.MeasureText("2 approvals pending  ·  Open Codex", originalDetail).Height;
-                    Check(indicator.ClientSize == new Size(2 * (original.Width + 2 * pad),
-                        2 * (original.Height + subtitle + 2 * pad + 3)), "Alert dimensions must double at the current DPI");
-                    Console.WriteLine("Alert client size: " + indicator.ClientSize);
+                    client.SetPending(0); // First run, no alerts directory yet.
+                    client.SetPending(1);
+                    Check(File.Exists(path), "First approval did not create the alerts directory");
                 }
-                int flags = GetWindowLong(indicator.Handle, -20);
-                Check(indicator.Visible && (flags & 8) != 0 && (flags & 0x08000000) != 0,
-                    "Window must be visible, topmost and nonactivating");
-                Check(GetForegroundWindow() == before, "Showing the indicator took keyboard focus");
-                using (var pixels = new Bitmap(indicator.Width, indicator.Height))
+                File.WriteAllText(path, "stale");
+                using (var client = new KnockKnockClient())
                 {
-                    indicator.DrawToBitmap(pixels, indicator.ClientRectangle);
-                    Color start = pixels.GetPixel(indicator.Width - 10, indicator.Height / 2);
-                    Color edge = pixels.GetPixel(1, 1);
-                    System.Threading.Thread.Sleep(1350);
-                    Application.DoEvents();
-                    indicator.DrawToBitmap(pixels, indicator.ClientRectangle);
-                    Color peak = pixels.GetPixel(indicator.Width - 10, indicator.Height / 2);
-                    Check(peak.G > start.G + 80, "The background did not pulse from orange to yellow");
-                    Check(pixels.GetPixel(1, 1) == edge, "Border should remain steady");
+                    client.SetPending(0);
+                    Check(!File.Exists(path), "Startup left a stale alert");
+                    client.SetPending(1);
+                    var alert = ReadAlert(path);
+                    Check(alert.Count == 11 && (string)alert["id"] == "codex" && (string)alert["source"] == "codex" &&
+                        (int)alert["priority"] == 10 && (string)alert["title"] == "Codex needs your permission" &&
+                        (string)alert["detail"] == "1 approval pending" && (string)alert["actionLabel"] == "Open Codex",
+                        "Unexpected alert fields");
+                    var target = (Dictionary<string, object>)alert["activate"];
+                    Check(target.Count == 3 && (string)target["packageFamily"] == "OpenAI.Codex_2p2nqsd0c76g0" &&
+                        (string)target["aumid"] == "OpenAI.Codex_2p2nqsd0c76g0!App" &&
+                        ((System.Collections.IEnumerable)target["processNames"]).Cast<string>().SequenceEqual(new[] { "ChatGPT", "Codex" }),
+                        "Wrong Codex activation target");
+                    using (var process = Process.GetCurrentProcess())
+                        Check((int)alert["ownerPid"] == process.Id, "Wrong alert owner");
+                    Check(!(bool)alert["clearOnFocus"] && !(bool)alert["clearOnClick"], "Activation would clear the alert");
+                    DateTimeOffset updated;
+                    Check(DateTimeOffset.TryParseExact((string)alert["updatedAtUtc"], "O", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out updated) && updated.Offset == TimeSpan.Zero, "Expected a UTC timestamp");
+
+                    // Deny replacement to prove that a failed publication preserves the old file and is retried.
+                    Guid originalId = FileId(path);
+                    string originalJson = File.ReadAllText(path);
+                    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    {
+                        bool failed = false;
+                        try { client.SetPending(2); }
+                        catch (IOException) { failed = true; }
+                        Check(failed && File.ReadAllText(path) == originalJson && Directory.GetFiles(dir).Length == 1,
+                            "Locked replacement changed the old alert or left a temporary file");
+                    }
+                    client.SetPending(2);
+                    Check(FileId(path) != originalId && (string)ReadAlert(path)["detail"] == "2 approvals pending",
+                        "Count change did not replace the file atomically");
+                    client.SetPending(1);
+                    Check((string)ReadAlert(path)["detail"] == "1 approval pending", "Decreasing count did not update the detail");
+                    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                        client.SetPending(1); // Any attempt to replace the file would fail.
+                    File.Delete(path);
+                    client.SetPending(1);
+                    Check(!File.Exists(path), "An unchanged count resurrected a dismissed alert");
+                    client.SetPending(2);
+                    Check((string)ReadAlert(path)["detail"] == "2 approvals pending", "New count did not restore the dismissed alert");
+                    client.SetPending(0);
+                    Check(!File.Exists(path), "Zero count left an alert");
+                    client.SetPending(1);
                 }
-                indicator.SetPending(1);
-                Check(indicator.Visible, "One pending must stay visible");
-                indicator.SetPending(0);
-                Check(!indicator.Visible, "Last answer must hide the window");
-                Console.WriteLine("Window check used foreground HWND " + before);
+                Check(Directory.GetFiles(dir).Length == 0, "Watcher exit left an alert or temporary file");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(variable, previous);
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
             }
         }
         [STAThread]
-        private static void Main(string[] args)
+        private static void Main()
         {
             Decisions();
             Cancellation();
             Rotation();
             PhoneApproval();
-            if (Array.IndexOf(args, "--window") >= 0) Window();
+            PublishApprovals();
             Console.WriteLine("Passed " + checks + " checks.");
         }
     }

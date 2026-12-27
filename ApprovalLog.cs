@@ -62,7 +62,7 @@ namespace KnockKnockForCodex
         {
             // Most desktop records describe unrelated traffic.
             if (!line.Contains("received approval ") && !line.Contains("Sending server response ") &&
-                !line.Contains("Sending turn interrupt ") && !line.Contains("method=turn/interrupt ")) return;
+                !line.Contains("Sending turn interrupt ") && !line.Contains("method=turn/interrupt")) return;
             Match match = Header.Match(line);
             var entry = new Entry();
             if (!match.Success || !DateTimeOffset.TryParse(match.Groups[1].Value,
