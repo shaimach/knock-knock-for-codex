@@ -1,6 +1,6 @@
 # Knock Knock for Codex
 
-Run **KnockKnock.exe** and **KnockKnockForCodex.exe**. The watcher detects Codex approval requests. The shared **Knock Knock** tray app displays “Codex needs your permission” with the pending count. Click **Open Codex** to bring Codex forward. The alert stays visible until the requests are answered or canceled. To dismiss a stuck alert, click **×**. It stays dismissed until the pending count changes.
+Run [**KnockKnock.exe**](https://github.com/shaimach/knock-knock) and **KnockKnockForCodex.exe**. The watcher detects Codex approval requests. The shared [**Knock Knock**](https://knockknock.machnes.org) tray app displays “Codex needs your permission” with the pending count. Click **Open Codex** to bring Codex forward. The alert stays visible until the requests are answered or canceled. To dismiss a stuck alert, click **×**. It stays dismissed until the pending count changes.
 
 The watcher's own tray icon shows its status. Right-click it and choose **Exit Knock Knock for Codex** to stop watching and clear the Codex alert.
 
