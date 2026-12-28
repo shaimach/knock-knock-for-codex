@@ -4,11 +4,16 @@ Run [**KnockKnock.exe**](https://github.com/shaimach/knock-knock) and **KnockKno
 
 The watcher's own tray icon shows its status. Right-click it and choose **Exit Knock Knock for Codex** to stop watching and clear the Codex alert.
 
-## Start automatically on Windows
+## Manual installation
 
-Copy `KnockKnockForCodex.exe` into `%LOCALAPPDATA%\Programs\Knock Knock for Codex`. Press **Win + R**, enter `shell:startup`, and create a shortcut there named **Knock Knock for Codex** pointing to the installed executable. Double-click the shortcut to start it now. The orange question-mark icon beside the clock shows that the helper is running. Windows starts it again each time you sign in, and it watches for approvals whenever the Codex desktop app opens.
+> **Want Codex to install it for you?** Paste the ready-made install prompt from [knockknock.machnes.org/#install](https://knockknock.machnes.org/#install).
 
-Start the shared Knock Knock tray app at sign-in as well. To update the watcher, exit it from its tray menu, replace the installed executable, and launch the shortcut. To turn off automatic startup for the watcher, remove its shortcut from `shell:startup`.
+1. Install the shared [**Knock Knock**](https://github.com/shaimach/knock-knock/blob/main/README.md#manual-installation) tray app ([`KnockKnock.exe`](https://github.com/shaimach/knock-knock/raw/main/KnockKnock.exe)) into `%LOCALAPPDATA%\Programs\Knock Knock` and add it to `shell:startup`.
+2. Download [`KnockKnockForCodex.exe`](https://github.com/shaimach/knock-knock-for-codex/raw/main/KnockKnockForCodex.exe) (or build it with `.\build.ps1`) and place it in `%LOCALAPPDATA%\Programs\Knock Knock for Codex`.
+3. Press **Win + R**, enter `shell:startup`, and create a shortcut named **Knock Knock for Codex** pointing to `%LOCALAPPDATA%\Programs\Knock Knock for Codex\KnockKnockForCodex.exe`.
+4. Double-click both shortcuts to start them now. The orange door-knocker and question-mark icons beside the clock show that both apps are running. Windows starts them again each time you sign in, and the watcher monitors for approvals whenever the Codex desktop app opens.
+
+To update the watcher, exit it from its tray menu, replace the installed executable, and launch the shortcut. To turn off automatic startup for the watcher, remove its shortcut from `shell:startup`.
 
 ## How the detector works
 
