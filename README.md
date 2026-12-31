@@ -12,6 +12,14 @@ The watcher's own tray icon shows its status. Right-click it and choose **Exit K
 2. Download [`KnockKnockForCodex.exe`](https://github.com/shaimach/knock-knock-for-codex/raw/main/KnockKnockForCodex.exe) (or build it with `.\build.ps1`) and place it in `%LOCALAPPDATA%\Programs\Knock Knock for Codex`.
 3. Press **Win + R**, enter `shell:startup`, and create a shortcut named **Knock Knock for Codex** pointing to `%LOCALAPPDATA%\Programs\Knock Knock for Codex\KnockKnockForCodex.exe`.
 4. Double-click both shortcuts to start them now. The orange door-knocker and question-mark icons beside the clock show that both apps are running. Windows starts them again each time you sign in, and the watcher monitors for approvals whenever the Codex desktop app opens.
+5. Enable Codex debug logging for your Windows user so the watcher can detect the host's approval requests while you work in another app. Debug logs can include command text and request parameters. Run this in PowerShell:
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('CODEX_MAX_LOG_LEVEL', 'debug', 'User')
+   ```
+
+6. Fully quit ChatGPT Desktop and reopen it from the Start menu so it picks up the setting.
+7. Ask Codex to wait five seconds and issue one harmless read-only command that requires your approval. Switch to your browser during the wait. Look for the pulsing **Codex needs your permission** alert while the browser still has focus. Answer the request and confirm the alert clears.
 
 To update the watcher, exit it from its tray menu, replace the installed executable, and launch the shortcut. To turn off automatic startup for the watcher, remove its shortcut from `shell:startup`.
 
@@ -19,7 +27,7 @@ To update the watcher, exit it from its tray menu, replace the installed executa
 
 The helper reads desktop diagnostics for the running `OpenAI.Codex_2p2nqsd0c76g0` package. At startup it replays the current launch's records, then checks for additions roughly every 750 ms. It groups files by desktop launch UUID and correlates requests by method and request ID across rotations and conversations. An answer removes one request. A successful turn interruption clears requests belonging to that conversation that preceded the interruption. Dismissing or clicking a notification does not itself resolve a request.
 
-These diagnostics depend on the Codex desktop version. On version `26.1215.5372.0`, the December 23 sample had openings for 15 of 23 command responses. An approval can go undetected when Codex omits the opening record, and a missing resolution can leave the indicator visible. The helper recognizes command, file-change and permission-grant requests. Filesystem and network grants share the permission-grant event type. Live coverage for those grants and cancellation is unverified.
+With debug logging enabled, the watcher reads the host's `Received server request` record before the desktop app decides whether to show a notification. It also recognizes the desktop notification record as a fallback. A later notification for the same host request leaves the count unchanged. In a background command-approval test on desktop package `26.1218.6710.0`, the watcher published the alert in 1.93 seconds. The desktop notification record arrived about six minutes after the request. These diagnostic formats depend on the Codex desktop version. The watcher also recognizes file-change and permission-grant requests. Live verification covered a command approval.
 
 When a phone answers a request, the desktop response record can be missing. For chats with outstanding requests the helper also reads turn lifecycle records in the local Codex sessions folder. It clears the request when its own turn finishes or aborts. If the turn cannot be identified, the helper continues waiting for a desktop resolution.
 

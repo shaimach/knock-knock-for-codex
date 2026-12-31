@@ -62,6 +62,31 @@ namespace KnockKnockForCodex
             state.Observe(Line(4, "[desktop-notifications] show notification kind=reply"));
             Check(state.Pending == 0, "Ordinary conversation showed an alert");
         }
+        private static void HostApprovals()
+        {
+            const string header = "2026-12-23T12:00:00Z debug [host-app-server-manager] Received server request id=13 method=item/";
+            const string parameters = "/requestApproval params={\"threadId\":\"a\",\"turnId\":\"t\"}";
+            foreach (string method in new[] { "commandExecution", "fileChange", "permissions" })
+            {
+                var history = new ApprovalHistory();
+                history.Observe(header + method + parameters);
+                Check(history.Pending == 1 && history.PendingConversations.Single() == "a",
+                    "Host request must open before the desktop notification handler runs");
+                string kind = method == "permissions" ? "permissionRequest" : method;
+                history.Observe(Open(1, "a", 13, kind));
+                Check(history.Pending == 1, "UI notification duplicated host approval");
+                history.Observe(Answer(2, 13, method, "{}"));
+                history.Observe(Open(3, "a", 13, kind));
+                Check(history.Pending == 0, "Late UI notification reopened an answered host approval");
+            }
+            var oversized = new ApprovalHistory();
+            oversized.Observe(header + "commandExecution/requestApproval params={\"command\":\"partial");
+            Check(oversized.Pending == 1, "Truncated params lost an approval with a complete ID");
+            oversized.Observe(Answer(3, 13, "commandExecution", "{}"));
+            Check(oversized.Pending == 0, "Response did not clear a truncated request");
+            oversized.Observe(header + "tool/call params={\"text\":\"method=item/fileChange/requestApproval\"}");
+            Check(oversized.Pending == 0, "Unrelated tool payload was treated as an approval");
+        }
         private static void Cancellation()
         {
             var state = new ApprovalHistory();
@@ -107,6 +132,13 @@ namespace KnockKnockForCodex
                 Check(logs.Poll(processes) == 1, "Partial record was applied");
                 File.AppendAllText(rotated, "\r\n");
                 Check(logs.Poll(processes) == 0, "Cross-file answer after rotation was lost");
+                File.AppendAllText(host, "2026-12-23T12:00:07Z debug [host-app-server-manager] Received server request " +
+                    "id=13 method=item/commandExecution/requestApproval params={\"threadId\":\"b\",\"turnId\":\"t\"}\r\n");
+                Check(logs.Poll(processes) == 1, "Host-only approval did not reach the poller");
+                File.AppendAllText(host, Answer(8, 13, "commandExecution", "{}") + "\r\n");
+                File.AppendAllText(file, Open(9, "b", 13, "commandExecution") + "\r\n");
+                Check(logs.Poll(processes) == 0 && new DesktopLogs(root).Poll(processes) == 0,
+                    "Late desktop notification reopened the request during polling or replay");
                 File.WriteAllText(rotated, Open(5, "a", 1, "fileChange") + "\n");
                 Check(logs.Poll(processes) == 1, "Truncated file was skipped");
                 Check(logs.Poll(new Dictionary<int, DateTime>()) == 0, "Exited app kept a pending request");
@@ -241,6 +273,7 @@ namespace KnockKnockForCodex
         private static void Main()
         {
             Decisions();
+            HostApprovals();
             Cancellation();
             Rotation();
             PhoneApproval();

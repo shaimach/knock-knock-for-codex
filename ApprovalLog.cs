@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
 
 namespace KnockKnockForCodex
 {
@@ -16,7 +17,7 @@ namespace KnockKnockForCodex
             public DateTimeOffset Time;
             public Action Action;
             public string Id, Conversation, Method, Turn;
-            public bool Success;
+            public bool Success, FromHost;
         }
 
         private readonly List<Entry> entries = new List<Entry>();
@@ -36,6 +37,12 @@ namespace KnockKnockForCodex
         }
         private static readonly Regex Header = new Regex(
             @"^(\S+) info (?:\[electron-message-handler\] )?(\[desktop-notifications\] received approval|\[host-app-server-manager\] Sending server response|\[host-app-server-manager\] Sending turn interrupt|\[AppServerConnection\] response_routed) ",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        // The host logs these fields in sorted order. Anchor the match before params so
+        // command arguments and nested tool payloads cannot masquerade as an approval.
+        private static readonly Regex HostRequest = new Regex(
+            @"^(\S+) debug \[host-app-server-manager\] Received server request id=([^\s]+) method=(item/(?:commandExecution|fileChange|permissions)/requestApproval) params=(?=\{)",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private static string Field(string fields, string name)
@@ -60,6 +67,30 @@ namespace KnockKnockForCodex
 
         public void Observe(string line)
         {
+            Match request = HostRequest.Match(line);
+            if (request.Success)
+            {
+                DateTimeOffset time;
+                if (!DateTimeOffset.TryParse(request.Groups[1].Value,
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out time)) return;
+                var opened = new Entry { Action = Action.Open, FromHost = true, Time = time,
+                    Id = request.Groups[2].Value, Method = request.Groups[3].Value };
+                // The tail retains a bounded prefix. A long command can truncate params,
+                // but its method and ID are already sufficient to open and match a response.
+                string parameters = line.Substring(request.Length);
+                try
+                {
+                    var hostFields = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(parameters);
+                    object value;
+                    if (hostFields.TryGetValue("threadId", out value)) opened.Conversation = value as string;
+                    if (hostFields.TryGetValue("turnId", out value)) opened.Turn = value as string;
+                }
+                catch (ArgumentException) { }
+                catch (InvalidOperationException) { }
+                entries.Add(opened);
+                dirty = true;
+                return;
+            }
             // Most desktop records describe unrelated traffic.
             if (!line.Contains("received approval ") && !line.Contains("Sending server response ") &&
                 !line.Contains("Sending turn interrupt ") && !line.Contains("method=turn/interrupt")) return;
@@ -116,6 +147,10 @@ namespace KnockKnockForCodex
                 var interrupts = new Dictionary<string, Entry>();
                 var turns = new Dictionary<string, HashSet<string>>();
                 var requestTurns = new Dictionary<string, string>();
+                var hostRequests = new HashSet<string>(entries.Where(e => e.FromHost)
+                    .Select(e => e.Method + "/" + e.Id));
+                var uiOpenings = entries.Where(e => e.Action == Action.Open && !e.FromHost)
+                    .ToLookup(e => e.Method + "/" + e.Id);
                 // Separate writers can flush in either order, even across polling cycles.
                 foreach (Entry e in entries.OrderBy(x => x.Time).ThenBy(x => x.Action))
                 {
@@ -127,9 +162,17 @@ namespace KnockKnockForCodex
                             turns[e.Conversation].Add(e.Turn);
                             break;
                         case Action.Open:
+                            // The UI can deliver its notification after a decision or turn end.
+                            // Once the host supplies the opening, only use the UI as a fallback.
+                            if (!e.FromHost && hostRequests.Contains(key)) break;
+                            if (e.FromHost && e.Conversation == null)
+                            {
+                                Entry ui = uiOpenings[key].FirstOrDefault();
+                                if (ui != null) e.Conversation = ui.Conversation;
+                            }
                             requests[key] = e;
                             HashSet<string> active;
-                            requestTurns[key] = e.Turn ?? (turns.TryGetValue(e.Conversation, out active) &&
+                            requestTurns[key] = e.Turn ?? (e.Conversation != null && turns.TryGetValue(e.Conversation, out active) &&
                                 active.Count == 1 ? active.First() : null);
                             break;
                         case Action.TurnEnd:
